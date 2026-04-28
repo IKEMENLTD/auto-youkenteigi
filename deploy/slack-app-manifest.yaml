@@ -1,0 +1,51 @@
+# Slack App Manifest
+# https://api.slack.com/reference/manifests
+#
+# 使い方:
+#   1. https://api.slack.com/apps → Create New App → From a manifest
+#   2. このYAMLを貼り付け
+#   3. Install to Workspace でトークン発行
+#      - Bot User OAuth Token (xoxb-...) → SLACK_BOT_TOKEN
+#      - Signing Secret           → SLACK_SIGNING_SECRET
+#   4. <RENDER_URL> を Render にデプロイ済みのURLに置換 (またはローカル開発時は ngrok URL)
+#
+# manifest を更新したら:
+#   App Manifest 画面で update、または slack-cli `slack manifest update`
+
+display_information:
+  name: 要件定義 Bot
+  description: 会議文字起こしから要件定義書を自動生成し Drive/GitHub に保存
+  background_color: "#1264a3"
+  long_description: |
+    社内会議の文字起こしを meeting_id で指定すると、
+    要件定義書 (ISO/IEC/IEEE 29148 準拠) を生成して Google Drive に保存し、
+    GitHub Issue (Epic + 未確定論点) を作成します。
+    機密会議や非参加者からの呼び出しは拒否されます。
+
+features:
+  bot_user:
+    display_name: req-bot
+    always_online: false   # HTTP モードでは効果なし。誤解を避けるため false
+  slash_commands:
+    - command: /req-from-meeting
+      url: https://<RENDER_URL>/slack/commands   # ⚠ 貼り付け前に必ず実URLに置換
+      description: 会議IDから要件定義書を生成
+      usage_hint: "会議ID (UUID 8-4-4-4-12)"
+      should_escape: false
+
+oauth_config:
+  scopes:
+    bot:
+      - chat:write          # 結果通知
+      - chat:write.public   # 未参加 public チャンネルへの通知も許可 (SLACK_NOTIFY_CHANNEL が public 前提)
+      - commands            # Slash Command 受信
+
+settings:
+  org_deploy_enabled: false
+  socket_mode_enabled: false  # Webhook (HTTP) で受け取るため OFF
+  token_rotation_enabled: false
+  event_subscriptions:
+    # 今回はイベント購読なし。必要に応じて追加
+    bot_events: []
+  interactivity:
+    is_enabled: false      # ボタン/モーダルを使うなら true にして request_url 設定

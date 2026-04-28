@@ -1,0 +1,13 @@
+{
+  "name": "mcp-transcript-db",
+  "version": "0.3.0",
+  "type": "module",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "pg": "^8.11.0"
+  }
+}

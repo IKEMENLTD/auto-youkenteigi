@@ -1,0 +1,89 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# 配置: リポジトリルートに render.yaml として置けば Render が自動検出
+# Dockerfile を別場所に置いたなら dockerfilePath で参照
+#
+# ── デプロイモード方針 ──
+# 現状は runtime: docker で Render が dockerfilePath から自前ビルド。
+# 並行して .github/workflows/release.yml が GHCR にも同じイメージを push しているが、
+# それは「監査・脆弱性スキャン・SBOM の immutable artifact 保管」用途で Render は参照しない。
+# 将来 immutable image deploy が必要になったら:
+#   1. runtime: docker → runtime: image に変更
+#   2. image: { url: ghcr.io/..., creds: { fromService: ... } } を追加
+#   3. release.yml で Render API (PATCH /v1/services/{id} + POST /v1/services/{id}/deploys) 経由
+# のいずれかに移行する。
+
+services:
+  - type: web
+    name: transcript-to-requirements
+    runtime: docker
+    region: singapore                    # Supabase Tokyo と最近接 (~70ms)
+    plan: standard                       # 2GB RAM / 1 CPU - claude+MCP多重起動でStarter(512MB)はOOM
+    numInstances: 1                      # in-process queue/nonceストアのため 1 固定 (将来Redis化で解禁)
+    autoDeploy: false                    # 手動デプロイ。in-flightジョブ保護のため
+    dockerfilePath: ./deploy/Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    disk:
+      name: gdrive-creds
+      mountPath: /var/data
+      sizeGB: 1                          # Drive credentials JSON 用 (永続)
+    envVars:
+      # ── 公開設定 ──
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "3000"
+      - key: PLUGIN_DIR
+        value: /app
+      - key: SKILL_NAMESPACE
+        value: transcript-to-requirements
+      - key: MAX_CONCURRENT_JOBS
+        value: "2"
+      - key: CLAUDE_TIMEOUT_MS
+        value: "1500000"                 # 25min
+      - key: STALE_PROCESSING_AFTER_MS
+        value: "2100000"                 # 35min - Render SIGTERM 30秒対策で短めに
+      - key: ALLOWED_RESPONSE_HOSTS
+        value: hooks.slack.com
+      - key: AUTHZ_REQUIRE_PARTICIPANT
+        value: "true"
+      - key: PGSSLMODE
+        value: require                   # Supabase は require で十分 (verify-fullはCA bundle要)
+      - key: LOG_LEVEL
+        value: info
+      - key: GDRIVE_CREDS_DIR
+        value: /var/data/gdrive
+
+      # ── シークレット (Render Dashboard で設定) ──
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: DATABASE_URL                # reader_app DSN (RO)
+        sync: false
+      - key: STATUS_DATABASE_URL         # relay_app DSN (RW for req_processing_status)
+        sync: false
+      - key: DRIVE_ARCHIVE_FOLDER_ID
+        sync: false
+      - key: GDRIVE_CLIENT_ID
+        sync: false
+      - key: GDRIVE_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_REQUIREMENTS_REPO
+        sync: false
+      - key: GITHUB_PAT                  # Fine-grained PAT, Issues:write only
+        sync: false
+      - key: SLACK_SIGNING_SECRET
+        sync: false
+      - key: SLACK_BOT_TOKEN
+        sync: false
+      - key: SLACK_NOTIFY_CHANNEL
+        sync: false
+      - key: TRANSCRIPT_WEBHOOK_SECRET
+        sync: false
+
+      # ── オプショナル ──
+      - key: SENTRY_DSN                  # 設定すれば例外を Sentry に送る
+        sync: false
+      - key: SENTRY_TRACES_SAMPLE_RATE   # 0..1 (default 0)
+        value: "0"
+      - key: METRICS_BEARER_TOKEN        # 設定すれば /metrics に Bearer 必須
+        sync: false

@@ -1,0 +1,107 @@
+name: Release
+
+# 起動: タグ push (v0.x.y) または手動 workflow_dispatch
+#
+# 構成上の前提:
+#   - render.yaml は runtime: docker のまま (Render が自前ビルド)
+#   - GHCR push は「監査・脆弱性スキャン・SBOM の immutable artifact 保管」が目的
+#   - Render Deploy は Deploy Hook (payload なし) でトリガ
+#     ※ Deploy Hook は payload を無視する仕様。imageUrl を渡しても効果なし。
+#   - 将来 image-pin deploy が必要なら render.yaml を runtime: image に切り替え、
+#     `Render API PATCH /v1/services/{id} + POST /v1/services/{id}/deploys` 方式に移行する。
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "ビルド対象の commit sha (フル sha)"
+        required: true
+      version:
+        description: "イメージに付ける version tag (例: v0.3.0-rc1)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: build & push GHCR + trigger Render deploy
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write       # GHCR push 用
+      id-token: write       # cosign keyless OIDC 署名
+      attestations: write   # SLSA provenance attestation
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+
+      - name: Compute tags
+        id: tags
+        run: |
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          IMAGE="ghcr.io/${{ github.repository }}"
+          # version tag: tag push 時は GITHUB_REF_NAME (vX.Y.Z)、dispatch 時は inputs.version
+          if [ "${{ github.event_name }}" = "push" ]; then
+            VER_TAG="$IMAGE:${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.version }}" ]; then
+            VER_TAG="$IMAGE:${{ inputs.version }}"
+          else
+            VER_TAG=""
+          fi
+          {
+            echo "image=$IMAGE"
+            echo "tag_sha=$IMAGE:sha-$SHORT_SHA"
+            echo "tag_ver=$VER_TAG"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build & push (immutable sha tag, optional version tag)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/Dockerfile
+          push: true
+          provenance: true   # SLSA build provenance attestation を埋め込む
+          sbom: true         # OCI 標準で SBOM attestation を埋め込む
+          tags: |
+            ${{ steps.tags.outputs.tag_sha }}
+            ${{ steps.tags.outputs.tag_ver }}
+          cache-from: type=gha
+          build-args: |
+            CLAUDE_CLI_VERSION=2.1.112
+            GDRIVE_MCP_VERSION=0.2.0
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@v3
+
+      - name: Cosign keyless sign (OIDC)
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE_NAME: ${{ steps.tags.outputs.image }}
+        run: |
+          # ${IMAGE_NAME}@${IMAGE_DIGEST} に対して keyless 署名 (Sigstore Fulcio + Rekor)
+          cosign sign --yes "${IMAGE_NAME}@${IMAGE_DIGEST}"
+
+      - name: Trigger Render deploy via deploy hook (payload-less)
+        if: ${{ secrets.RENDER_DEPLOY_HOOK_URL != '' }}
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+        run: |
+          # Render Deploy Hook は payload を無視するため、ボディは空 POST で十分。
+          # Render は render.yaml に従い service の最新 commit (= この commit) を再ビルドする。
+          curl -fsS -X POST "$RENDER_DEPLOY_HOOK_URL"

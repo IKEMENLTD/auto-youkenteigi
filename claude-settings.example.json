@@ -1,0 +1,22 @@
+{
+  "_comment": "中継サーバーが動くマシン上の設定例。実運用では server.js が --strict-mcp-config --mcp-config ./mcp.json を渡すため、このファイルは参考用。Drive/GitHub の MCP は ./mcp.json で定義。",
+  "_deprecated_note": "@modelcontextprotocol/server-gdrive は Archived、@modelcontextprotocol/server-github は Deprecated。後継は ./mcp.json を参照（@isaacphi/mcp-gdrive または公式 OAuth フロー、GitHub は https://api.githubcopilot.com/mcp/ HTTP MCP）。",
+  "permissions": {
+    "allow": [
+      "mcp__transcript-db__get_transcript",
+      "mcp__transcript-db__list_recent_meetings",
+      "mcp__google-drive__create_file",
+      "mcp__google-drive__update_file",
+      "mcp__google-drive__search_files",
+      "mcp__github__create_issue",
+      "mcp__github__update_issue",
+      "mcp__github__add_issue_comment",
+      "mcp__github__list_issues"
+    ],
+    "deny": [
+      "mcp__github__delete_repository",
+      "mcp__github__merge_pull_request",
+      "mcp__google-drive__delete_file"
+    ]
+  }
+}

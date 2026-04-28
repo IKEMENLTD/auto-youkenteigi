@@ -1,0 +1,21 @@
+{
+  "_comment": "中継サーバー(server.js)が claude --strict-mcp-config --mcp-config ./mcp.json で読み込む。プラグイン同梱の transcript-db に加え、Drive/GitHub の外部MCPもここで明示する。@modelcontextprotocol/server-gdrive は archived、server-github は deprecated のため後継パッケージを利用すること。",
+  "mcpServers": {
+    "google-drive": {
+      "command": "npx",
+      "args": ["-y", "@isaacphi/mcp-gdrive"],
+      "env": {
+        "GDRIVE_CREDS_DIR": "${GDRIVE_CREDS_DIR}",
+        "CLIENT_ID": "${GDRIVE_CLIENT_ID}",
+        "CLIENT_SECRET": "${GDRIVE_CLIENT_SECRET}"
+      }
+    },
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_PAT}"
+      }
+    }
+  }
+}
